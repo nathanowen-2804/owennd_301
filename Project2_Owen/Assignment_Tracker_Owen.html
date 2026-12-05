@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CourseTrack</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 850px;
+            margin: 24px auto;
+            padding: 0 16px;
+        }
+
+        section {
+            border: 1px solid #ccc;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .summary, .fields {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .field {
+            flex: 1 1 160px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        input, select, button {
+            font: inherit;
+            padding: 5px;
+        }
+
+        .field input, .field select {
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .fields {
+            margin-bottom: 12px;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 12px;
+        }
+
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+
+        /* Feedback and assignment status colors */
+        .success { color: #18763e; }
+        .error { color: #b42318; }
+        .pending { color: #996000; }
+        .completed { color: #18763e; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>CourseTrack</h1>
+        <p>Keep track of your college assignments and deadlines.</p>
+        <span id="user-email"></span>
+        <button type="button" id="sign-out" hidden>Sign Out</button>
+    </header>
+
+    <p id="auth-status" role="status">Checking sign-in...</p>
+    <main id="app" hidden>
+        <!-- Assignment counts -->
+        <section>
+            <h2>Assignment Summary</h2>
+            <div class="summary">
+                <p>Total: <span id="total-count">0</span></p>
+                <p>Pending: <span id="pending-count">0</span></p>
+                <p>Completed: <span id="completed-count">0</span></p>
+            </div>
+        </section>
+
+        <!-- Form for adding an assignment -->
+        <section>
+            <h2>Add Assignment</h2>
+            <form id="assignment-form">
+                <div class="fields">
+                    <div class="field">
+                        <label for="assignment-name">Assignment Name</label>
+                        <input type="text" id="assignment-name" name="assignmentName" required>
+                    </div>
+                    <div class="field">
+                        <label for="course">Course</label>
+                        <input type="text" id="course" name="course" required>
+                    </div>
+                    <div class="field">
+                        <label for="due-date">Due Date</label>
+                        <input type="date" id="due-date" name="dueDate" required>
+                    </div>
+                    <div class="field">
+                        <label for="status">Status</label>
+                        <select id="status" name="status">
+                            <option value="pending">Pending</option>
+                            <option value="completed">Completed</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="submit">Add Assignment</button>
+            </form>
+            <p id="feedback" role="status"></p>
+        </section>
+
+        <section>
+            <h2>Your Assignments</h2>
+            <label for="status-filter">Filter by Status</label>
+            <select id="status-filter">
+                <option value="all">All</option>
+                <option value="pending">Pending</option>
+                <option value="completed">Completed</option>
+            </select>
+
+            <label for="assignment-search">Search Assignments</label>
+            <input type="search" id="assignment-search" placeholder="Search assignments...">
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Assignment</th>
+                            <th>Course</th>
+                            <th>Due Date</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="assignment-list">
+
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <!-- Connects to Firebase -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <!-- Accesses the database -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyB0PpAu4gjqNIJ0oX9oasFpcCnWSrjgMro",
+            authDomain: "coursetrack-110b6.firebaseapp.com",
+            projectId: "coursetrack-110b6",
+            storageBucket: "coursetrack-110b6.firebasestorage.app",
+            messagingSenderId: "641962896706",
+            appId: "1:641962896706:web:33723ba5d56702c954ecdb"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        let assignmentsRef = null; // Assigned after the student signs in
+
+        const assignmentForm = document.getElementById("assignment-form");
+
+        const nameInput = document.getElementById("assignment-name");
+        const courseInput = document.getElementById("course");
+        const dateInput = document.getElementById("due-date");
+        const statusInput = document.getElementById("status");
+
+        const feedback = document.getElementById("feedback");
+        const app = document.getElementById("app");
+        const authStatus = document.getElementById("auth-status");
+        const signOutButton = document.getElementById("sign-out");
+        const userEmail = document.getElementById("user-email");
+
+        function showFeedback(message, type) {
+            feedback.textContent = message;
+            feedback.className = type; // "success" (green) or "error" (red)
+        }
+
+        const assignmentList = document.getElementById('assignment-list');
+
+        const totalCount = document.getElementById('total-count');
+        const pendingCount = document.getElementById('pending-count');
+        const completedCount = document.getElementById('completed-count');
+
+        const statusFilter = document.getElementById('status-filter');
+        const searchInput = document.getElementById('assignment-search');
+        
+        let editingId = null;
+
+
+        assignmentForm.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            if (!assignmentsRef) return;
+
+            const name = nameInput.value.trim();
+            const course = courseInput.value.trim();
+            const date =dateInput.value;
+            const status = statusInput.value;
+
+            if (!name || !course || !date) {
+                showFeedback('Please Complete all Fields', 'error');
+                return;
+            }
+
+            const assignment = {
+                name: name,
+                course: course,
+                dueDate: date,
+                status: status
+            };
+            try {
+                if (editingId !== null) {
+                    const docRef = await assignmentsRef.doc(editingId).update(
+                        assignment
+                    );
+                    await loadAssignments();
+                    showFeedback('Assignment Updated!', 'success');
+                }
+                else {
+                    const docRef = await assignmentsRef.add(
+                        assignment
+                    );
+                    await loadAssignments();
+                    showFeedback('Assignment Saved!', 'success');
+                };
+                editingId = null;
+                assignmentForm.reset();
+            }
+            catch (error) {
+                showFeedback('Error Saving or Refreshing Assignment', 'error');
+            }
+
+        });
+
+        async function loadAssignments() {
+            if (!assignmentsRef) return;
+            const snapshot = await assignmentsRef.get();
+            
+            assignmentList.replaceChildren();
+            let pending = 0;
+            let completed = 0;
+
+
+            snapshot.forEach(doc => {
+                const assignment = doc.data();
+
+                if (assignment.status === 'pending') {
+                    pending++;
+                }
+
+                else if (assignment.status === 'completed') {
+                    completed++;
+                };
+
+                if (statusFilter.value !== 'all' && assignment.status !== statusFilter.value) {
+                    return
+                };
+
+                const searchText = searchInput.value.trim().toLowerCase();
+
+                if (!(assignment.name.toLowerCase().includes(searchText) || assignment.course.toLowerCase().includes(searchText))) {
+                    return
+                };
+
+                const row = document.createElement('tr');
+                
+                const nameCell = document.createElement('td');
+                const courseCell = document.createElement('td');
+                const dateCell = document.createElement('td');
+                const statusCell = document.createElement('td');
+                const actionsCell = document.createElement('td');
+                const deleteButton = document.createElement('button');
+                const editButton = document.createElement('button');
+                deleteButton.textContent = 'Delete';
+                deleteButton.type = 'button';
+                editButton.textContent = 'Edit';
+                editButton.type = 'button';
+                
+                nameCell.textContent = assignment.name;
+                courseCell.textContent = assignment.course;
+                dateCell.textContent = assignment.dueDate;
+                statusCell.textContent = assignment.status;
+                statusCell.className = assignment.status; // Green completed / amber pending
+
+                deleteButton.addEventListener('click', async function() {
+                    try {
+                        await assignmentsRef.doc(doc.id).delete();
+                        await loadAssignments();
+                        showFeedback('Assignment Deleted!', 'success');
+                    }
+                    catch (error) {
+                        showFeedback('Error Deleting or Refreshing Assignment', 'error');
+                    }
+                });
+
+                editButton.addEventListener('click', async function() {
+                    editingId = doc.id;
+                    nameInput.value = assignment.name;
+                    courseInput.value = assignment.course;
+                    dateInput.value = assignment.dueDate;
+                    statusInput.value = assignment.status;
+                });
+                
+                row.appendChild(nameCell);
+                row.appendChild(courseCell);
+                row.appendChild(dateCell);
+                row.appendChild(statusCell);
+                actionsCell.appendChild(deleteButton);
+                actionsCell.appendChild(editButton);
+                row.appendChild(actionsCell);
+                assignmentList.appendChild(row);
+
+                console.log(doc.data());
+            });
+
+            totalCount.textContent = snapshot.size;
+            pendingCount.textContent = pending;
+            completedCount.textContent = completed;
+        }
+
+        statusFilter.addEventListener('change', loadAssignments);
+
+        searchInput.addEventListener('input', loadAssignments);
+
+        // Sign out and return to the login page.
+        signOutButton.addEventListener('click', async function() {
+            try {
+                await auth.signOut();
+            }
+            catch (error) {
+                showFeedback('Error Signing Out', 'error');
+            }
+        });
+
+        // Do not read or write records until Firebase knows the signed-in student.
+        auth.onAuthStateChanged(async function(user) {
+            if (!user) {
+                assignmentsRef = null;
+                app.hidden = true;
+                window.location.replace('login.html');
+                return;
+            }
+
+            // Each student's records are kept in a separate Firestore subcollection.
+            assignmentsRef = db.collection('users').doc(user.uid).collection('assignments');
+            userEmail.textContent = user.email || '';
+            signOutButton.hidden = false;
+            authStatus.hidden = true;
+            app.hidden = false;
+
+            try {
+                await loadAssignments();
+            }
+            catch (error) {
+                showFeedback('Error Loading Assignments', 'error');
+                console.error(error);
+            }
+        });
+
+        </script>
+    </body>
+</html>
+
+ 

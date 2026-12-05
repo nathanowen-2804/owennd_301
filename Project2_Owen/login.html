@@ -1,0 +1,128 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CourseTrack Login</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 400px;
+            margin: 80px auto;
+            padding: 16px;
+        }
+
+        form {
+            border: 1px solid #ccc;
+            padding: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 15px;
+        }
+
+        button {
+            padding: 8px;
+            margin-right: 5px;
+        }
+
+        .success { color: #18763e; }
+        .error { color: #b42318; }
+    </style>
+</head>
+
+<body>
+    <h1>CourseTrack</h1>
+    <p>Sign in to manage your assignments.</p>
+
+    <form id="login-form">
+        <label for="email">Email</label>
+        <input type="email" id="email" required>
+
+        <label for="password">Password</label>
+        <input type="password" id="password" required minlength="6">
+
+        <button type="submit">Sign In</button>
+        <button type="button" id="register">Create Account</button>
+    </form>
+
+    <p id="feedback" role="status"></p>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyB0PpAu4gjqNIJ0oX9oasFpcCnWSrjgMro",
+            authDomain: "coursetrack-110b6.firebaseapp.com",
+            projectId: "coursetrack-110b6",
+            storageBucket: "coursetrack-110b6.firebasestorage.app",
+            messagingSenderId: "641962896706",
+            appId: "1:641962896706:web:33723ba5d56702c954ecdb"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+
+        const loginForm = document.getElementById("login-form");
+        const emailInput = document.getElementById("email");
+        const passwordInput = document.getElementById("password");
+        const registerButton = document.getElementById("register");
+        const feedback = document.getElementById("feedback");
+
+        function showFeedback(message, type) {
+            feedback.textContent = message;
+            feedback.className = type;
+        }
+
+        loginForm.addEventListener("submit", async function(event) {
+            event.preventDefault();
+
+            const email = emailInput.value.trim();
+            const password = passwordInput.value;
+
+            try {
+                await auth.signInWithEmailAndPassword(email, password);
+                showFeedback("Signed in!", "success");
+            }
+            catch (error) {
+                showFeedback("Sign in failed. Check your email and password.", "error");
+            }
+        });
+
+        registerButton.addEventListener("click", async function() {
+            const email = emailInput.value.trim();
+            const password = passwordInput.value;
+
+            if (!emailInput.checkValidity() || !passwordInput.checkValidity()) {
+                showFeedback("Enter a valid email and a password of at least 6 characters.", "error");
+                return;
+            }
+
+            try {
+                await auth.createUserWithEmailAndPassword(email, password);
+                showFeedback("Account created!", "success");
+            }
+            catch (error) {
+                showFeedback("Could not create account: " + error.message, "error");
+            }
+        });
+
+        auth.onAuthStateChanged(function(user) {
+            if (user) {
+                window.location.replace("Assignment_Tracker_Owen.html");
+            }
+        });
+    </script>
+</body>
+</html>
